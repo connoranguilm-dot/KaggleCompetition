@@ -156,9 +156,9 @@ Although our final model achieved useful predictive performance, several limitat
 
 | File | Description |
 |---|---|
-| `KaggleBaseline.Rmd` | Baseline Random Forest model |
-| `STAT4610_Project.Rmd` | Initial XGBoost model |
-| `Project_final.Rmd` | Final XGBoost model with cross-validation and bootstrap analysis |
+| `01_Random_Forest.Rmd` | Baseline Random Forest model |
+| `02_XGBoost.Rmd` | Initial XGBoost model |
+| `03_XGBoost_CV.Rmd` | Final XGBoost model with cross-validation and bootstrap analysis |
 
 ## 10. Reproducing the Analysis
 
