@@ -4,7 +4,6 @@ output: html_document
 ---
 
 ```{r}
-# Read the data sets
 test_data <- read.csv("test.csv")
 train_data <- read.csv("train.csv")
 ```
@@ -47,12 +46,9 @@ calculate_f1 <- function(actual, predicted) {
   TP <- sum(actual == 1 & predicted == 1)
   FP <- sum(actual == 0 & predicted == 1)
   FN <- sum(actual == 1 & predicted == 0)
-
   precision <- if ((TP + FP) == 0) 0 else TP / (TP + FP)
   recall <- if ((TP + FN) == 0) 0 else TP / (TP + FN)
-
   if ((precision + recall) == 0) return(0)
-
   2 * precision * recall / (precision + recall)
 }
 
@@ -61,15 +57,8 @@ calculate_f1 <- function(actual, predicted) {
 
 
 ```{r}
-# Install once if needed
-if (!requireNamespace("xgboost", quietly = TRUE)) {
-  install.packages("xgboost")
-}
-
 library(xgboost)
-
 set.seed(4610)
-
 features <- paste0("x", 1:10)
 
 stopifnot(all(features %in% names(train_data)))
@@ -84,23 +73,12 @@ X_train <- train_data[, features, drop = FALSE]
 X_test <- test_data[, features, drop = FALSE]
 
 for (nm in features) {
-  if (is.factor(X_train[[nm]]) ||
-      is.character(X_train[[nm]]) ||
-      is.factor(X_test[[nm]]) ||
-      is.character(X_test[[nm]])) {
-
-    levels_all <- unique(c(
-      as.character(X_train[[nm]]),
-      as.character(X_test[[nm]])
-    ))
-
-    X_train[[nm]] <- factor(
-      X_train[[nm]], levels = levels_all
-    )
-
-    X_test[[nm]] <- factor(
-      X_test[[nm]], levels = levels_all
-    )
+  if (is.factor(X_train[[nm]]) || is.character(X_train[[nm]]) ||
+      is.factor(X_test[[nm]]) || is.character(X_test[[nm]])) {
+    levels_all <- unique(c(as.character(X_train[[nm]]),
+                           as.character(X_test[[nm]])))
+    X_train[[nm]] <- factor(X_train[[nm]], levels = levels_all)
+    X_test[[nm]] <- factor(X_test[[nm]], levels = levels_all)
   }
 }
 
@@ -111,11 +89,7 @@ table(y)
 
 ```{r}
 set.seed(4610)
-
-class_indices <- lapply(
-  split(seq_along(y), y),
-  function(ids) sample(ids, length(ids))
-)
+class_indices <- lapply(split(seq_along(y), y), function(ids) sample(ids, length(ids)))
 
 train_idx <- unlist(lapply(class_indices, function(ids) {
   ids[seq_len(floor(length(ids) * 0.70))]
@@ -126,25 +100,14 @@ tune_idx <- unlist(lapply(class_indices, function(ids) {
   ids[(floor(n * 0.70) + 1):floor(n * 0.85)]
 }))
 
-valid_idx <- setdiff(
-  seq_along(y), c(train_idx, tune_idx)
-)
+valid_idx <- setdiff(seq_along(y), c(train_idx, tune_idx))
 
 # XGBoost data objects
-dtrain <- xgb.DMatrix(
-  data = X_train[train_idx, , drop = FALSE],
-  label = y[train_idx]
-)
+dtrain <- xgb.DMatrix(data = X_train[train_idx, , drop = FALSE], label = y[train_idx])
 
-dtune <- xgb.DMatrix(
-  data = X_train[tune_idx, , drop = FALSE],
-  label = y[tune_idx]
-)
+dtune <- xgb.DMatrix(data = X_train[tune_idx, , drop = FALSE],label = y[tune_idx])
 
-dvalid <- xgb.DMatrix(
-  data = X_train[valid_idx, , drop = FALSE],
-  label = y[valid_idx]
-)
+dvalid <- xgb.DMatrix(data = X_train[valid_idx, , drop = FALSE], label = y[valid_idx])
 
 cat("Training:", length(train_idx), "\n")
 cat("Tuning:", length(tune_idx), "\n")
@@ -154,13 +117,8 @@ cat("Validation:", length(valid_idx), "\n")
 
 
 ```{r}
-# Initial hyperparameter search
-grid <- expand.grid(
-  max_depth = c(3, 5),
-  eta = c(0.03, 0.07)
-)
+grid <- expand.grid(max_depth = c(3, 5), eta = c(0.03, 0.07))
 
-# Threshold candidates
 thresholds <- seq(0.10, 0.80, by = 0.01)
 
 results <- data.frame()
@@ -168,42 +126,20 @@ models <- list()
 all_threshold_scores <- list()
 
 for (i in seq_len(nrow(grid))) {
+  params <- list(objective = "binary:logistic", eval_metric = "aucpr",
+                 tree_method = "hist", max_depth = grid$max_depth[i],
+                 eta = grid$eta[i], min_child_weight = 5, subsample = 0.85,
+                 colsample_bytree = 0.9, nthread = 2, seed = 4610)
 
-  params <- list(
-    objective = "binary:logistic",
-    eval_metric = "aucpr",
-    tree_method = "hist",
-    max_depth = grid$max_depth[i],
-    eta = grid$eta[i],
-    min_child_weight = 5,
-    subsample = 0.85,
-    colsample_bytree = 0.9,
-    nthread = 2,
-    seed = 4610
-  )
+  model <- xgb.train(params = params, data = dtrain, nrounds = 1200,
+                     evals = list(tuning = dtune), early_stopping_rounds = 60,
+                     verbose = 0)
 
-  model <- xgb.train(
-    params = params,
-    data = dtrain,
-    nrounds = 1200,
-    evals = list(tuning = dtune),
-    early_stopping_rounds = 60,
-    verbose = 0
-  )
 
-  # Best iteration is stored with 0-based indexing
-  best_round <- as.integer(
-    xgb.attr(model, "best_iteration")
-  ) + 1L
+  best_round <- as.integer(xgb.attr(model, "best_iteration")) + 1L
 
-  # Predict default probabilities
-  prob <- predict(
-    model,
-    dtune,
-    iterationrange = c(1L, best_round)
-  )
+  prob <- predict(model,dtune,iterationrange = c(1L, best_round))
 
-  # Find the F1-maximizing threshold
   scores <- sapply(thresholds, function(t) {
     predicted <- as.integer(prob >= t)
     calculate_f1(y[tune_idx], predicted)
@@ -213,23 +149,16 @@ for (i in seq_len(nrow(grid))) {
   best_f1 <- max(scores)
 
   results <- rbind(results, data.frame(
-    model_id = i,
-    max_depth = grid$max_depth[i],
-    eta = grid$eta[i],
-    best_round = best_round,
-    threshold = best_t,
-    tuning_f1 = best_f1
+    model_id = i, max_depth = grid$max_depth[i],
+    eta = grid$eta[i], best_round = best_round,
+    threshold = best_t, tuning_f1 = best_f1
   ))
 
   models[[i]] <- model
   all_threshold_scores[[i]] <- scores
 
-  cat(
-    "Model", i,
-    "| F1:", round(best_f1, 4),
-    "| Threshold:", best_t,
-    "| Rounds:", best_round, "\n"
-  )
+  cat("Model", i, "| F1:", round(best_f1, 4),
+      "| Threshold:", best_t, "| Rounds:", best_round, "\n")
 }
 
 
@@ -245,15 +174,9 @@ best_id <- results$model_id[1]
 best_threshold <- results$threshold[1]
 best_round <- results$best_round[1]
 
-plot(
-  thresholds,
-  all_threshold_scores[[best_id]],
-  type = "l",
-  lwd = 2,
-  xlab = "Classification Threshold",
-  ylab = "F1 Score",
-  main = "Gradient Boosting: F1 vs Threshold"
-)
+plot(thresholds, all_threshold_scores[[best_id]], type = "l",
+     lwd = 2, xlab = "Classification Threshold", ylab = "F1 Score",
+     main = "Gradient Boosting: F1 vs Threshold")
 
 abline(v = best_threshold, lty = 2)
 
@@ -264,28 +187,16 @@ cat("Selected threshold:", best_threshold, "\n")
 ```{r}
 best_model <- models[[best_id]]
 
-valid_prob <- predict(
-  best_model,
-  dvalid,
-  iterationrange = c(1L, best_round)
-)
+valid_prob <- predict(best_model, dvalid, iterationrange = c(1L, best_round))
 
-valid_pred <- as.integer(
-  valid_prob >= best_threshold
-)
+valid_pred <- as.integer(valid_prob >= best_threshold)
 
-validation_f1 <- calculate_f1(
-  y[valid_idx],
-  valid_pred
-)
+validation_f1 <- calculate_f1(y[valid_idx], valid_pred)
 
 cat("Final Validation F1:", validation_f1, "\n")
 
 # Confusion matrix
-print(table(
-  Actual = y[valid_idx],
-  Predicted = valid_pred
-))
+print(table(Actual = y[valid_idx],Predicted = valid_pred))
 
 # Additional metrics
 TP <- sum(y[valid_idx] == 1 & valid_pred == 1)
@@ -303,63 +214,213 @@ cat("F1:", validation_f1, "\n")
 
 ```{r}
 
-importance <- xgb.importance(
-  model = best_model
-)
+importance <- xgb.importance(model = best_model)
 
 print(importance)
 
-xgb.plot.importance(
-  importance_matrix = importance
-)
+xgb.plot.importance(importance_matrix = importance)
 ```
 
 
 ```{r}
-# Full training data
-dfull <- xgb.DMatrix(
-  data = X_train,
-  label = y
+# LASSO LOGISTIC REGRESSION
+library(glmnet)
+
+set.seed(4610)
+
+lasso_data <- glmnet::makeX(
+  train = X_train[train_idx, , drop = FALSE],
+  test = X_train[c(tune_idx, valid_idx), , drop = FALSE],
+  na.impute = TRUE,
+  sparse = TRUE
 )
 
-dtest <- xgb.DMatrix(
-  data = X_test
+x_lasso_train <- lasso_data$x
+
+n_tune <- length(tune_idx)
+
+x_lasso_tune <- lasso_data$xtest[seq_len(n_tune), , drop = FALSE]
+
+x_lasso_valid <- lasso_data$xtest[n_tune + seq_along(valid_idx), , drop = FALSE]
+
+# 5-fold cross-validation to select lambda
+lasso_cv <- cv.glmnet(x = x_lasso_train, y = y[train_idx], 
+                      family = "binomial", alpha = 1,
+                      nfolds = 5, type.measure = "deviance", 
+                      standardize = TRUE)
+
+# Plot cross-validation results
+plot(lasso_cv)
+
+cat("Lambda min:", lasso_cv$lambda.min, "\n")
+cat("Lambda 1se:", lasso_cv$lambda.1se, "\n")
+
+# Tuning predictions
+lasso_tune_prob <- as.numeric(
+  predict(lasso_cv, newx = x_lasso_tune, s = "lambda.min", type = "response")
 )
+
+# Validation predictions
+lasso_valid_prob <- as.numeric(
+  predict(lasso_cv, newx = x_lasso_valid, s = "lambda.min", type = "response")
+)
+
+# Examine retained coefficients
+lasso_coefs <- coef(lasso_cv, s = "lambda.min")
+
+print(lasso_coefs)
+
+```
+
+
+
+```{r}
+# COMPARE XGBOOST, LASSO, AND ENSEMBLES
+
+xgb_tune_prob <- as.numeric(
+  predict(best_model, dtune, iterationrange = c(1L, best_round))
+)
+
+xgb_valid_prob <- as.numeric(valid_prob)
+
+# Weight assigned to XGBoost
+# 0 = pure Lasso, 1 = pure XGBoost
+weights <- c(0, 0.25, 0.50, 0.75, 1)
+
+comparison <- data.frame()
+
+for (w in weights) {
+
+  # Combine predicted probabilities
+  combined_prob <- (w * xgb_tune_prob + (1 - w) * lasso_tune_prob)
+
+  # Tune classification threshold
+  f1_scores <- sapply(thresholds, function(t) {
+    predictions <- as.integer(combined_prob >= t)
+    calculate_f1(y[tune_idx], predictions)
+  })
+
+  best_index <- which.max(f1_scores)
+
+  comparison <- rbind(comparison,
+                      data.frame(weight_xgb = w, weight_lasso = 1 - w,
+                                 threshold = thresholds[best_index],
+                                 tuning_f1 = f1_scores[best_index])
+  )
+}
+
+# Rank candidates using tuning F1
+comparison <- comparison[order(-comparison$tuning_f1),]
+
+print(comparison)
+
+# Select the best configuration
+winner <- comparison[1, ]
+
+cat("Selected XGBoost weight:", winner$weight_xgb, "\n")
+cat("Selected Lasso weight:", winner$weight_lasso, "\n")
+cat("Selected threshold:", winner$threshold, "\n")
+cat("Tuning F1:", winner$tuning_f1, "\n")
+
+```
+
+
+```{r}
+# HELD-OUT VALIDATION
+
+combined_valid_prob <- (winner$weight_xgb * xgb_valid_prob +
+                          winner$weight_lasso * lasso_valid_prob)
+
+combined_valid_pred <- as.integer(combined_valid_prob >= winner$threshold)
+
+combined_validation_f1 <- calculate_f1(y[valid_idx], combined_valid_pred)
+
+cat("Selected model validation F1:", round(combined_validation_f1, 5),"\n")
+
+print(table(Actual = y[valid_idx], Predicted = combined_valid_pred))
+
+cat("Original XGBoost validation F1:", round(validation_f1, 5), "\n")
+
+
+```
+
+
+```{r}
+# FINAL MODEL AND SUBMISSION
+
+set.seed(4610)
+
+# Prepare full train/test design matrices
+full_lasso_data <- glmnet::makeX(train = X_train, test = X_test,
+                                 na.impute = TRUE,sparse = TRUE)
+
+# Cross-validated full-data Lasso
+final_lasso <- cv.glmnet(x = full_lasso_data$x, y = y, family = "binomial",
+                         alpha = 1, nfolds = 5, type.measure = "deviance",
+                         standardize = TRUE)
+
+# Lasso test probabilities
+lasso_test_prob <- as.numeric(
+  predict(final_lasso, newx = full_lasso_data$xtest, 
+          s = "lambda.min", type = "response")
+)
+
+# Combined probabilities
+final_prob <- (winner$weight_xgb * as.numeric(test_prob) +
+                 winner$weight_lasso * lasso_test_prob)
+
+# Convert probabilities to 0/1
+final_pred <- as.integer(final_prob >= winner$threshold)
+
+# Create submission
+new_submission <- data.frame(ID = test_data$ID, Y = final_pred)
+
+# Verify
+stopifnot(nrow(new_submission) == nrow(test_data),
+          identical(names(new_submission), c("ID", "Y")),
+          all(new_submission$Y %in% c(0L, 1L)),
+          !anyDuplicated(new_submission$ID))
+
+# Save without overwriting your original submission
+write.csv(new_submission, "submission_lasso_comparison.csv", row.names = FALSE)
+
+head(new_submission)
+table(new_submission$Y)
+
+
+```
+
+
+
+
+
+
+
+
+```{r}
+# Full training data
+dfull <- xgb.DMatrix(data = X_train, label = y)
+
+dtest <- xgb.DMatrix(data = X_test)
 
 # Reuse selected hyperparameters
-final_params <- list(
-  objective = "binary:logistic",
-  eval_metric = "aucpr",
-  tree_method = "hist",
-  max_depth = results$max_depth[1],
-  eta = results$eta[1],
-  min_child_weight = 5,
-  subsample = 0.85,
-  colsample_bytree = 0.9,
-  nthread = 2,
-  seed = 4610
-)
+final_params <- list(objective = "binary:logistic", eval_metric = "aucpr",
+                     tree_method = "hist", max_depth = results$max_depth[1],
+                     eta = results$eta[1], min_child_weight = 5, 
+                     subsample = 0.85, colsample_bytree = 0.9,
+                     nthread = 2, seed = 4610)
 
-final_model <- xgb.train(
-  params = final_params,
-  data = dfull,
-  nrounds = best_round,
-  verbose = 0
-)
+final_model <- xgb.train(params = final_params, data = dfull,
+                         nrounds = best_round, verbose = 0)
 
 # Predict test probabilities
 test_prob <- predict(final_model, dtest)
 
 # Convert to labels using selected threshold
-test_pred <- as.integer(
-  test_prob >= best_threshold
-)
+test_pred <- as.integer(test_prob >= best_threshold)
 
 # Submission data frame
-submission <- data.frame(
-  ID = test_data$ID,
-  Y = test_pred
-)
+submission <- data.frame(ID = test_data$ID, Y = test_pred)
 
 # Validate submission
 stopifnot(nrow(submission) == nrow(test_data))
@@ -368,13 +429,24 @@ stopifnot(all(submission$Y %in% c(0L, 1L)))
 stopifnot(!anyDuplicated(submission$ID))
 
 # Save CSV
-write.csv(
-  submission,
-  "submission.csv",
-  row.names = FALSE
-)
+write.csv(submission, "submission.csv", row.names = FALSE)
 
 head(submission)
 table(submission$Y)
 
 ```
+
+
+
+```{r}
+cat("FINAL MODEL SUMMARY\n")
+cat("Max Depth:", results$max_depth[1], "\n")
+cat("Learning Rate:", results$eta[1], "\n")
+cat("Boosting Rounds:", results$best_round[1], "\n")
+cat("Threshold:", results$threshold[1], "\n")
+cat("Tuning F1:", results$tuning_f1[1], "\n")
+cat("Holdout F1:", validation_f1, "\n")
+
+```
+
+
