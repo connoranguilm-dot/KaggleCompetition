@@ -1,7 +1,7 @@
 
-# Boulder Bettors — Binary Classification
+# Boulder Bettors - Binary Classification
 
-STAT 4610: Statistical Learning | Fall 2026  
+STAT 4610: Statistical Learning (Fall 2026)  
 University of Colorado Boulder
 
 **Authors:** Connor Anguilm and Taketo Horigome
