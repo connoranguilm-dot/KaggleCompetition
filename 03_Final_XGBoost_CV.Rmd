@@ -1,7 +1,11 @@
-
 ---
-title: "STAT4610_Project"
-output: html_document
+title: "STAT 4610 Final Kaggle Project"
+author: "Connor Anguilm and Taketo Horigome"
+date: "Fall 2026"
+output:
+  html_document:
+    toc: true
+    toc_depth: 2
 ---
 
 # 1. Setup
@@ -52,7 +56,7 @@ cat("Default rate:", mean(y), "\n")
 
 # 3. Evaluation Functions
 
-```{r metrics}
+```{r}
 calculate_f1 <- function(actual, predicted) {
   TP <- sum(actual == 1 & predicted == 1)
   FP <- sum(actual == 0 & predicted == 1)
@@ -86,7 +90,7 @@ We reserve 15% of the labeled observations as an untouched validation set.
 
 The remaining 85% will be used for 10-fold cross-validation and model selection.
 
-```{r split}
+```{r}
 set.seed(4610)
 
 holdout_fraction <- 0.15
@@ -125,7 +129,7 @@ We compare two approaches:
 
 XGBoost can already learn nonlinearities, so the engineered features are treated as an experiment rather than an automatic improvement.
 
-```{r feature-engineering}
+```{r}
 make_features <- function(df, engineered = FALSE) {
   out <- df[, features, drop = FALSE]
   if (!engineered) {return(out)}
@@ -201,7 +205,7 @@ cat("Engineered feature count:", ncol(feature_sets$engineered$train), "\n")
 Every observation in the development dataset
 belongs to exactly one validation fold.
 
-```{r folds}
+```{r}
 make_stratified_folds <- function(labels, k = 10) {
   folds <- vector("list", k)
   for (class_value in sort(unique(labels))) {
@@ -233,7 +237,7 @@ We investigate:
 - Learning rate
 - Number of boosting rounds (early stopping)
 
-```{r hyperparameters}
+```{r}
 grid <- expand.grid(
   feature_set = c("original", "engineered"),max_depth = c(2, 4, 6),
   eta = c(0.03, 0.07), stringsAsFactors = FALSE)
@@ -260,7 +264,7 @@ using cross-validated AUC-PR.
 Out-of-fold probability predictions are then
 used to optimize F1.
 
-```{r cross-validation}
+```{r}
 set.seed(4610)
 
 cv_results <- data.frame()
@@ -340,7 +344,7 @@ print(best_config)
 
 # 9. Compare Feature Engineering Results
 
-```{r feature-comparison}
+```{r}
 feature_comparison <- aggregate(cv_f1 ~ feature_set,data = cv_results,FUN = max)
 
 print(feature_comparison)
@@ -352,7 +356,7 @@ barplot(feature_comparison$cv_f1,names.arg = feature_comparison$feature_set,
 
 # 10. Visualize F1 Threshold Optimization
 
-```{r threshold-plot}
+```{r}
 plot(best_threshold_result$thresholds, best_threshold_result$scores, type = "l",
      lwd = 2, col = "steelblue", xlab = "Classification Threshold", ylab = "Out-of-Fold F1",
      main = "10-Fold CV: F1 vs Threshold")
@@ -370,7 +374,7 @@ Fit the chosen model using all development rows.
 
 The untouched validation rows will be used only for final evaluation.
 
-```{r selected-model}
+```{r}
 selected_features <- best_config$feature_set
 
 selected_params <- make_xgb_params(depth = best_config$max_depth, 
@@ -390,6 +394,37 @@ selected_model <- xgb.train(params = selected_params, data = ddev,
 valid_prob <- predict(selected_model, dvalid)
 valid_pred <- as.integer(valid_prob >= selected_threshold)
 ```
+
+
+# 12. Holdout Validation Evaluation
+
+We evaluate the selected model on the holdout validation
+dataset using the classification threshold selected through
+10-fold cross-validation.
+
+The validation dataset is not used to tune the model or
+classification threshold.
+
+```{r}
+TP <- sum(y_valid == 1 & valid_pred == 1)
+TN <- sum(y_valid == 0 & valid_pred == 0)
+FP <- sum(y_valid == 0 & valid_pred == 1)
+FN <- sum(y_valid == 1 & valid_pred == 0)
+
+precision <- TP / (TP + FP)
+recall <- TP / (TP + FN)
+accuracy <- (TP + TN) / length(y_valid)
+
+validation_f1 <- calculate_f1(y_valid, valid_pred)
+
+cat("Validation F1:", round(validation_f1, 5), "\n")
+cat("Precision:", round(precision, 5), "\n")
+cat("Recall:", round(recall, 5), "\n")
+cat("Accuracy:", round(accuracy, 5), "\n")
+
+table(Actual = y_valid, Predicted = valid_pred)
+```
+
 
 
 # 12.1 Bootstrap Confidence Interval for F1
@@ -509,7 +544,7 @@ cat("Submission file created:", file.exists("submission_cv10_xgb.csv"), "\n")
 
 # 16. Model Summary
 
-```{r summary-results}
+```{r}
 cat("\n========== MODEL SUMMARY ==========\n")
 
 cat("Selected features:", selected_features, "\n")
@@ -554,8 +589,7 @@ cat("\nConfusion matrix:\n")
 print(table(Actual = y_valid, Predicted = valid_pred))
 
 cat("\nBootstrap results:\n")
-print(c(Mean = mean(bootstrap_f1), SE = bootstrap_se,
-        Lower_95 = bootstrap_ci[1], Upper_95 = bootstrap_ci[2]))
+print(c(Mean = mean(bootstrap_f1), SE = bootstrap_se))
 
 cat("\nKaggle results:\n")
 cat("Public F1: 0.71626\n")
@@ -563,5 +597,16 @@ cat("Private F1: 0.69759\n")
 
 
 ```
+
+
+
+# 17. Conclusion
+
+Our final model was selected using stratified 10-fold cross-validation, hyperparameter tuning, and classification threshold optimization.
+The original 10 predictors achieved a higher CV F1 score than the engineered feature set. Therefore, we selected the original predictors for our final model.
+Our selected model achieved a holdout validation F1 score of 0.69851. Using 5,000 bootstrap replications, we obtained a 95% confidence interval of [0.66968, 0.72591].
+The final Kaggle public and private F1 scores were 0.71626 and 0.69759, respectively. The similarity between our local validation score and private leaderboard score provides encouraging evidence of generalization.
+
+The complete project, including our earlier models and project documentation, is available at: https://github.com/connoranguilm-dot/KaggleCompetition
 
 
